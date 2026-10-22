@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lakers Board">
+<meta name="theme-color" content="#120521">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Lakers Board</title>
+<style>
+  :root {
+    --gold: #fdb927; --white: #f2f2f2; --dim: #b89bdc; --red: #ff4738;
+    --led: #ff9e14; --bgTop: #3d1766; --bgBot: #120521; --fs: 20px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; overflow: hidden; }
+  body {
+    display: flex; flex-direction: column; color: var(--white);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 800;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  /* LED pixel grid overlay */
+  .led::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5;
+    background:
+      repeating-linear-gradient(90deg, rgba(0,0,0,.5) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(0deg, rgba(0,0,0,.5) 0 1px, transparent 1px 4px);
+  }
+
+  /* ---------- Ticker ---------- */
+  #ticker { position: relative; flex: none; height: clamp(44px, 7.5vh, 84px);
+    background: #090909; border-bottom: 2px solid #333; overflow: hidden; cursor: pointer; }
+  #track { position: absolute; top: 0; left: 0; height: 100%; display: flex; align-items: center;
+    white-space: pre; font-size: clamp(20px, 4.4vh, 50px); font-weight: 900; will-change: transform; }
+  #track span { text-shadow: 0 0 .3em currentColor; }
+  #track .fav { background: #552583; padding: .08em 0; }
+
+  /* ---------- Board ---------- */
+  #board { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+    background: linear-gradient(var(--bgTop), var(--bgBot)); padding: 2vh 3vw 1.2vh; }
+  header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    border-bottom: 2px solid rgba(253,185,39,.6); padding-bottom: 1.5vh; }
+  .big { font-size: min(7vw, 10vh); font-weight: 900; white-space: pre; text-shadow: 0 0 .2em currentColor; }
+  #lalSide { color: var(--gold); }
+  #oppSide { text-align: right; }
+  #mid { text-align: center; padding: 0 2vw; text-shadow: 0 0 .25em currentColor; }
+  #label { font-size: min(2.4vw, 3.4vh); color: var(--gold); }
+  #label.live { color: var(--red); }
+  #status { font-size: min(2.8vw, 4vh); margin-top: .3em; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding: 1.5vh 0; }
+  table { border-collapse: collapse; margin: 0 auto; font-size: var(--fs); line-height: 1.32; }
+  td, th { padding: 0 .55em; text-align: right; white-space: nowrap; text-shadow: 0 0 .25em currentColor; }
+  th { color: var(--dim); font-weight: 800; }
+  td:first-child, th:first-child { text-align: left; }
+  #lines { margin-bottom: 1.4vh; }
+  #box tbody tr:nth-child(even) { background: rgba(255,255,255,.045); }
+  #box thead tr { border-bottom: 1px solid rgba(253,185,39,.35); }
+  #box tfoot tr:first-child { border-top: 2px solid rgba(253,185,39,.6); }
+  .pts, .starter { color: var(--gold); }
+  #msg { text-align: center; font-size: min(4vw, 5vh); color: var(--gold); text-shadow: 0 0 .2em currentColor; }
+
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 1em;
+    font-size: min(1.7vw, 2.4vh); color: var(--dim); }
+  #updated.stale { color: var(--red); }
+  #gearBtn { background: none; border: 1px solid rgba(184,155,220,.4); color: var(--dim); font: inherit;
+    padding: .25em .8em; border-radius: 6px; cursor: pointer; position: relative; z-index: 6; }
+
+  /* ---------- Settings ---------- */
+  #settings { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; z-index: 20;
+    align-items: center; justify-content: center; }
+  #settings.open { display: flex; }
+  .panel { background: #1d0b33; border: 2px solid var(--gold); border-radius: 12px; padding: 24px;
+    width: min(92vw, 520px); color: var(--white); font-size: 17px; }
+  .panel h2 { color: var(--gold); font-size: 20px; margin-bottom: 14px; }
+  .panel h3 { color: var(--dim); font-size: 14px; margin: 16px 0 8px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opts button { font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+    background: #2c1450; color: var(--white); border: 1px solid #553b7d; }
+  .opts button.on { background: var(--gold); color: #1d0b33; border-color: var(--gold); }
+  #closeSettings { margin-top: 20px; width: 100%; font: inherit; padding: 10px; border-radius: 8px;
+    background: #552583; color: var(--gold); border: 1px solid var(--gold); cursor: pointer; }
+
+  @media (max-width: 760px) { .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+
+<div id="ticker" class="led" title="Tap for settings"><div id="track"><span style="color:var(--led)">LOADING SCORES…</span></div></div>
+
+<div id="board" class="led">
+  <header>
+    <div id="lalSide" class="big">LAL</div>
+    <div id="mid"><div id="label">LOADING…</div><div id="status"></div></div>
+    <div id="oppSide" class="big"></div>
+  </header>
+  <main id="main">
+    <div id="msg"></div>
+    <table id="lines"></table>
+    <table id="box"></table>
+  </main>
+  <footer>
+    <span id="next"></span>
+    <button id="gearBtn">⚙ SETTINGS</button>
+    <span id="updated"></span>
+  </footer>
+</div>
+
+<div id="settings">
+  <div class="panel">
+    <h2>Settings</h2>
+    <h3>TICKER SPORT</h3><div class="opts" id="sportOpts"></div>
+    <h3>SCROLL SPEED</h3><div class="opts" id="speedOpts"></div>
+    <h3>TICKER EXTRAS</h3><div class="opts" id="extraOpts"></div>
+    <button id="closeSettings">DONE</button>
+  </div>
+</div>
+
+<script>
+const TEAM = "LAL";
+const ESPN = "https://site.api.espn.com/apis/site/v2/sports/";
+const SPORTS = [
+  ["NBA", "basketball/nba"], ["WNBA", "basketball/wnba"], ["NFL", "football/nfl"],
+  ["MLB", "baseball/mlb"], ["NHL", "hockey/nhl"], ["NCAA FOOTBALL", "football/college-football"],
+  ["NCAA MEN'S BASKETBALL", "basketball/mens-college-basketball"],
+  ["MLS", "soccer/usa.1"], ["PREMIER LEAGUE", "soccer/eng.1"],
+];
+const SPEEDS = { "Slow": 45, "Medium": 90, "Fast": 150, "Very Fast": 230 }; // pixels per second
+// [label, hide on narrow screens]
+const COLS = [["MIN",0],["PTS",0],["REB",0],["AST",0],["STL",1],["BLK",1],["TO",1],["FG",0],["3PT",0],["FT",0],["+/-",1]];
+
+// ---------- Settings (saved in this browser) ----------
+const DEFAULTS = { sport: "basketball/nba", speed: "Medium", teamColors: true, leaders: true };
+let settings = { ...DEFAULTS };
+try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("lakersBoard") || "{}") }; } catch (e) {}
+function save() { try { localStorage.setItem("lakersBoard", JSON.stringify(settings)); } catch (e) {} }
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+const abbr = t => (t && t.team && t.team.abbreviation) || "???";
+const scoreOf = t => {
+  const s = t && t.score;
+  if (s == null) return "";
+  if (typeof s === "object") return String(s.displayValue ?? s.value ?? "");
+  return String(s);
+};
+function hexToRgb(h) {
+  h = String(h || "").replace("#", "");
+  if (h.length !== 6) return null;
+  const v = parseInt(h, 16);
+  return isNaN(v) ? null : [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+const lum = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
+function teamColor(team, min = 0.45) {
+  const p = hexToRgb(team && team.color), a = hexToRgb(team && team.alternateColor);
+  let c;
+  if (p && lum(p) >= 0.3) c = p;
+  else if (a && lum(a) >= 0.3 && lum(a) <= 0.9) c = a;
+  else c = p;
+  if (!c) return "#f2f2f2";
+  const b = lum(c);
+  if (b < min) { const f = (min - b) / (1 - b); c = c.map(x => Math.round(x + (255 - x) * f)); }
+  return `rgb(${c.join(",")})`;
+}
+function sameDay(d) { return d.toDateString() === new Date().toDateString(); }
+function timeStr(d) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toUpperCase(); }
+function dayStr(d) { return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }).toUpperCase(); }
+function gameTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return null;
+  return sameDay(d) ? timeStr(d) : d.toLocaleDateString([], { weekday: "short" }).toUpperCase() + " " + timeStr(d);
+}
+function topScorer(comp) {
+  for (const [want, unit] of [["points", "PTS"], ["goals", "G"]]) {
+    const cat = (comp.leaders || []).find(c => c.name === want);
+    const top = cat && cat.leaders && cat.leaders[0];
+    const ath = top && top.athlete;
+    if (!ath) continue;
+    const name = (ath.shortName || ath.displayName || "").toUpperCase();
+    if (!name) continue;
+    let val = String(top.displayValue ?? top.value ?? "");
+    if (!/[a-z]/i.test(val)) val += " " + unit;
+    return name + " " + val.toUpperCase();
+  }
+  return null;
+}
+
+// ---------- Ticker ----------
+const track = $("track"), tickerEl = $("ticker");
+let tx = tickerEl.clientWidth, trackW = 0, lastFrame = performance.now(), tickerTimer;
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  tx -= (SPEEDS[settings.speed] || 90) * dt;
+  if (tx < -trackW) tx = tickerEl.clientWidth;
+  track.style.transform = `translateX(${tx}px)`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+async function loadTicker() {
+  clearTimeout(tickerTimer);
+  const [name, path] = SPORTS.find(s => s[1] === settings.sport) || SPORTS[0];
+  const S = (txt, c) => `<span style="color:${c}">${esc(txt)}</span>`;
+  const sep = S("   ◆   ", "var(--led)");
+  let html, live = false;
+  try {
+    const j = await getJSON(ESPN + path + "/scoreboard");
+    const games = [];
+    for (const ev of j.events || []) {
+      const comp = (ev.competitions || [])[0] || {};
+      const teams = comp.competitors || [];
+      if (teams.length < 2) continue;
+      const away = teams.find(t => t.homeAway === "away") || teams[1];
+      const home = teams.find(t => t.homeAway === "home") || teams[0];
+      const fav = path === "basketball/nba" && (abbr(away) === TEAM || abbr(home) === TEAM);
+      const col = t => (fav && abbr(t) === TEAM) ? "var(--gold)"
+                      : (settings.teamColors || fav) ? teamColor(t.team || {}) : "var(--led)";
+      const detailC = fav ? "var(--gold)" : "var(--led)";
+      const type = (ev.status && ev.status.type) || {};
+      const detail = (type.shortDetail || "").toUpperCase();
+      let g;
+      if (type.state === "pre") {
+        g = S(abbr(away), col(away)) + S(" @ ", "#f2f2f2") + S(abbr(home), col(home)) +
+            S("  " + (gameTime(ev.date) || detail), detailC);
+      } else {
+        if (type.state === "in") live = true;
+        g = S(abbr(away), col(away)) + S(" " + scoreOf(away) + "  ", "#f2f2f2") +
+            S(abbr(home), col(home)) + S(" " + scoreOf(home), "#f2f2f2") +
+            S((type.state === "in" ? "  ● " : "  ") + detail, detailC);
+        if (settings.leaders) {
+          const ls = [away, home].map(t => { const s = topScorer(t); return s ? S(s, col(t)) : null; }).filter(Boolean);
+          if (ls.length) g += S("   ", "#fff") + ls.join(S(" · ", "#aaa"));
+        }
+      }
+      if (fav) g = `<span class="fav">${S("  ★ ", "var(--gold)")}${g}${S(" ★  ", "var(--gold)")}</span>`;
+      games.push({ fav, g });
+    }
+    games.sort((a, b) => b.fav - a.fav);
+    html = S(name, "var(--led)") + (games.length ? games.map(x => sep + x.g).join("") : sep + S("NO GAMES SCHEDULED TODAY", "var(--led)"));
+  } catch (e) {
+    html = S(name, "var(--led)") + sep + S("CAN'T REACH SCORES — RETRYING", "var(--led)");
+  }
+  track.innerHTML = html + "<span>          </span>";
+  trackW = track.scrollWidth;
+  tickerTimer = setTimeout(loadTicker, live ? 20000 : 60000);
+}
+
+// ---------- Lakers board ----------
+let boardTimer, lastBoard = null, wake = null;
+
+function parseSummary(j) {
+  const comp = j.header && j.header.competitions && j.header.competitions[0];
+  if (!comp) throw new Error("no header");
+  const type = (comp.status && comp.status.type) || {};
+  const b = { state: type.state || "", status: (type.shortDetail || "").toUpperCase(),
+              lal: { abbr: TEAM, score: "", color: "var(--gold)", periods: [] },
+              opp: { abbr: "", score: "", color: "#f2f2f2", periods: [] },
+              players: [], lalTotals: {}, oppTotals: {} };
+  for (const c of comp.competitors || []) {
+    const t = { abbr: abbr(c), score: scoreOf(c),
+                color: abbr(c) === TEAM ? "var(--gold)" : teamColor(c.team || {}, 0.5),
+                periods: (c.linescores || []).map(l => String(l.displayValue ?? l.value ?? "")) };
+    if (t.abbr === TEAM) b.lal = t; else b.opp = t;
+  }
+  if (b.state === "in") b.label = "● LIVE";
+  else if (b.state === "post") b.label = "FINAL";
+  else {
+    const d = new Date(comp.date);
+    b.label = !isNaN(d) && !sameDay(d) ? "UP NEXT" : "TONIGHT";
+    if (!isNaN(d)) b.status = "TIP-OFF " + (sameDay(d) ? timeStr(d) : dayStr(d) + " · " + timeStr(d));
+    b.message = "BOX SCORE GOES LIVE AT TIP-OFF";
+  }
+  for (const block of (j.boxscore && j.boxscore.players) || []) {
+    const st = (block.statistics || [])[0];
+    if (!st) continue;
+    const labels = st.labels || st.names || [];
+    const totals = {};
+    (st.totals || []).forEach((v, i) => totals[labels[i]] = v);
+    if (block.team && block.team.abbreviation === TEAM) {
+      b.lalTotals = totals;
+      for (const a of st.athletes || []) {
+        if (!a.stats || !a.stats.length) continue; // DNP / inactive
+        const m = {};
+        a.stats.forEach((v, i) => m[labels[i]] = v);
+        const ath = a.athlete || {};
+        b.players.push({ name: (ath.shortName || ath.displayName || "").toUpperCase(), starter: !!a.starter, stats: m });
+      }
+    } else b.oppTotals = totals;
+  }
+  if (b.state !== "pre" && !b.players.length) b.message = "WAITING FOR BOX SCORE…";
+  return b;
+}
+
+const loadSummary = id => getJSON(ESPN + "basketball/nba/summary?event=" + id).then(parseSummary);
+const hasLakers = comp => ((comp && comp.competitors) || []).some(c => abbr(c) === TEAM);
+
+async function refreshBoard() {
+  clearTimeout(boardTimer);
+  let wait = 60000;
+  try {
+    const sb = await getJSON(ESPN + "basketball/nba/scoreboard");
+    const ev = (sb.events || []).find(e => hasLakers((e.competitions || [])[0]));
+    let b;
+    if (ev) {
+      b = await loadSummary(ev.id);
+    } else {
+      const sch = await getJSON(ESPN + "basketball/nba/teams/lal/schedule");
+      const now = new Date();
+      let last = null, next = null;
+      for (const e of sch.events || []) {
+        const d = new Date(e.date);
+        if (isNaN(d)) continue;
+        const comp = (e.competitions || [])[0] || {};
+        const state = comp.status && comp.status.type && comp.status.type.state;
+        if (state === "post" && d < now) { if (!last || d > last.d) last = { id: e.id, d }; }
+        else if (state === "pre" && d > now && (!next || d < next.d)) next = { id: e.id, d, comp };
+      }
+      let nextText = "";
+      if (next) {
+        const teams = next.comp.competitors || [];
+        const me = teams.find(c => abbr(c) === TEAM), them = teams.find(c => abbr(c) !== TEAM);
+        nextText = `NEXT GAME: ${me && me.homeAway === "away" ? "@" : "VS"} ${them ? abbr(them) : "TBD"} · ${dayStr(next.d)} · ${timeStr(next.d)}`;
+      }
+      if (last) { b = await loadSummary(last.id); if (b.state === "post") b.label = "LAST GAME · " + dayStr(last.d); }
+      else if (next) b = await loadSummary(next.id);
+      else b = { state: "", label: "", status: "", message: "NO LAKERS GAMES FOUND",
+                 lal: { abbr: TEAM, score: "", color: "var(--gold)", periods: [] },
+                 opp: { abbr: "", score: "", color: "#fff", periods: [] }, players: [], lalTotals: {}, oppTotals: {} };
+      b.next = nextText;
+    }
+    b.updated = new Date();
+    lastBoard = b;
+    render(b);
+    setStale(false);
+    wait = b.state === "in" ? 8000 : b.state === "pre" ? 30000 : 120000;
+    setWake(b.state === "in");
+  } catch (e) {
+    setStale(true);
+    wait = 15000;
+  }
+  boardTimer = setTimeout(refreshBoard, wait);
+}
+
+function render(b) {
+  $("lalSide").textContent = b.lal.abbr + (b.lal.score ? "  " + b.lal.score : "");
+  $("oppSide").textContent = (b.opp.score ? b.opp.score + "  " : "") + b.opp.abbr;
+  $("oppSide").style.color = b.opp.color;
+  $("label").textContent = b.label || "";
+  $("label").className = b.state === "in" ? "live" : "";
+  $("status").textContent = b.status || "";
+  $("next").textContent = b.next || "";
+
+  const showMsg = b.message && !b.players.length;
+  $("msg").textContent = showMsg ? b.message : "";
+  $("msg").style.display = showMsg ? "" : "none";
+  $("lines").style.display = $("box").style.display = showMsg ? "none" : "";
+  if (showMsg) return;
+
+  // Line score
+  const n = Math.max(b.lal.periods.length, b.opp.periods.length);
+  const pName = i => i < 4 ? String(i + 1) : i === 4 ? "OT" : (i - 3) + "OT";
+  if (n) {
+    let h = "<thead><tr><th></th>";
+    for (let i = 0; i < n; i++) h += `<th>${pName(i)}</th>`;
+    h += "<th>T</th></tr></thead><tbody>";
+    for (const t of [b.lal, b.opp]) {
+      h += `<tr><td style="color:${t.color}">${esc(t.abbr)}</td>`;
+      for (let i = 0; i < n; i++) h += `<td>${esc(t.periods[i] ?? "")}</td>`;
+      h += `<td style="color:${t.color}">${esc(t.score)}</td></tr>`;
+    }
+    $("lines").innerHTML = h + "</tbody>";
+  } else $("lines").innerHTML = "";
+
+  // Box score
+  const cls = c => c[1] ? ' class="hide-sm"' : "";
+  let h = "<thead><tr><th>LAKERS</th>" + COLS.map(c => `<th${cls(c)}>${c[0]}</th>`).join("") + "</tr></thead><tbody>";
+  const topPts = Math.max(0, ...b.players.map(p => parseInt(p.stats.PTS) || 0));
+  for (const p of b.players) {
+    const star = topPts > 0 && (parseInt(p.stats.PTS) || 0) === topPts ? "★ " : "";
+    h += `<tr><td class="${p.starter ? "starter" : ""}">${esc((star + p.name).slice(0, 17))}</td>` +
+         COLS.map(c => `<td${c[1] ? ' class="hide-sm' + (c[0] === "PTS" ? " pts" : "") + '"' : c[0] === "PTS" ? ' class="pts"' : ""}>${esc(p.stats[c[0]] ?? "-")}</td>`).join("") + "</tr>";
+  }
+  h += "</tbody>";
+  if (Object.keys(b.lalTotals).length) {
+    h += "<tfoot>";
+    for (const [label, tot, color] of [["LAKERS TOTAL", b.lalTotals, "var(--gold)"], [b.opp.abbr + " TOTAL", b.oppTotals, b.opp.color]]) {
+      h += `<tr style="color:${color}"><td>${esc(label)}</td>` +
+           COLS.map(c => `<td${cls(c)}>${c[0] === "MIN" || c[0] === "+/-" ? "" : esc(tot[c[0]] ?? "")}</td>`).join("") + "</tr>";
+    }
+    h += "</tfoot>";
+  }
+  $("box").innerHTML = h;
+  fitTables(b);
+}
+
+// Size the text so the whole box score fits the screen
+function fitTables(b) {
+  const main = $("main");
+  const narrow = window.innerWidth <= 760;
+  const rows = (b.lal.periods.length ? 3.6 : 0) + 1 + b.players.length + (Object.keys(b.lalTotals).length ? 2 : 0);
+  const chars = narrow ? 58 : 80;
+  const byHeight = (main.clientHeight * 0.95) / (rows * 1.32);
+  const byWidth = main.clientWidth / (chars * 0.62);
+  main.style.setProperty("--fs", Math.max(10, Math.min(byHeight, byWidth, 40)) + "px");
+}
+
+function setStale(stale) {
+  const u = $("updated");
+  if (stale) { u.textContent = "CONNECTION LOST — RETRYING"; u.className = "stale"; }
+  else if (lastBoard) { u.textContent = "UPDATED " + lastBoard.updated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }).toUpperCase(); u.className = ""; }
+}
+
+// Keep the screen awake while a game is live
+async function setWake(on) {
+  try {
+    if (on && !wake && "wakeLock" in navigator) {
+      wake = await navigator.wakeLock.request("screen");
+      wake.addEventListener("release", () => { wake = null; });
+    } else if (!on && wake) { await wake.release(); wake = null; }
+  } catch (e) {}
+}
+
+// ---------- Settings panel ----------
+function buildSettings() {
+  const mk = (el, items, isOn, onPick) => {
+    $(el).innerHTML = "";
+    for (const [label, val] of items) {
+      const btn = document.createElement("button");
+      btn.textContent = label;
+      if (isOn(val)) btn.className = "on";
+      btn.onclick = () => { onPick(val); save(); buildSettings(); };
+      $(el).appendChild(btn);
+    }
+  };
+  mk("sportOpts", SPORTS, v => settings.sport === v, v => { settings.sport = v; track.innerHTML = '<span style="color:var(--led)">LOADING…</span>'; trackW = track.scrollWidth; loadTicker(); });
+  mk("speedOpts", Object.keys(SPEEDS).map(k => [k, k]), v => settings.speed === v, v => { settings.speed = v; });
+  mk("extraOpts", [["Team Colors", "teamColors"], ["Leading Scorers", "leaders"]], v => settings[v], v => { settings[v] = !settings[v]; loadTicker(); });
+}
+const openSettings = () => { buildSettings(); $("settings").classList.add("open"); };
+tickerEl.onclick = openSettings;
+$("gearBtn").onclick = openSettings;
+$("closeSettings").onclick = () => $("settings").classList.remove("open");
+$("settings").onclick = e => { if (e.target.id === "settings") $("settings").classList.remove("open"); };
+
+// ---------- Go ----------
+window.addEventListener("resize", () => { if (lastBoard) fitTables(lastBoard); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { loadTicker(); refreshBoard(); }
+});
+loadTicker();
+refreshBoard();
+</script>
+</body>
+</html>
