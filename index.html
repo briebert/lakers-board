@@ -16,12 +16,12 @@
 <style>
   :root {
     --bg: #ffffff; --ink: #1c1624; --muted: #6a6175; --line: #e4dfea;
-    --lal: #552583; --best-bg: #fdb927; --best-ink: #2a1500; --live: #c4231a;
+    --lal: #552583; --best-bg: #fdb927; --best-ink: #2a1500; --live: #c4231a; --strip: #f6f3f9;
     --text: clamp(21px, 2.05vw, 34px);
     --small: clamp(16px, 1.45vw, 24px);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #17131d; --ink: #f6f3f9; --muted: #b0a6bd; --line: #372f42; --lal: #fdb927; --live: #ff7a6e; }
+    :root { --bg: #17131d; --ink: #f6f3f9; --muted: #b0a6bd; --line: #372f42; --lal: #fdb927; --live: #ff7a6e; --strip: #211b29; }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -29,10 +29,31 @@
     font-family: "Barlow Semi Condensed", system-ui, -apple-system, "Segoe UI", sans-serif;
     font-weight: 500; font-size: var(--text); line-height: 1.25;
     font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%;
-    padding: calc(env(safe-area-inset-top) + 2.2vw) calc(env(safe-area-inset-right) + 3vw)
-             calc(env(safe-area-inset-bottom) + 3vw) calc(env(safe-area-inset-left) + 3vw);
   }
-  .wrap { max-width: 1700px; margin: 0 auto; }
+  .wrap { max-width: 1810px; margin: 0 auto;
+    padding: 2.2vw calc(env(safe-area-inset-right) + 3vw)
+             calc(env(safe-area-inset-bottom) + 3vw) calc(env(safe-area-inset-left) + 3vw); }
+
+  /* Ticker */
+  #ticker { display: block; width: 100%; overflow: hidden; cursor: pointer; text-align: left;
+    font: inherit; color: var(--ink); background: var(--strip); border: 0; border-bottom: 1px solid var(--line);
+    padding: calc(env(safe-area-inset-top) + .5em) 0 .5em; }
+  #ticker:focus-visible { outline: 3px solid var(--lal); outline-offset: -3px; }
+  #track { display: flex; width: max-content; white-space: nowrap; will-change: transform; }
+  #track .g { padding: 0 1.3em; border-right: 1px solid var(--line); }
+  #track .name { font-weight: 700; color: var(--lal); }
+  #track b { font-weight: 700; }
+  #track .st { color: var(--muted); margin-left: .5em; }
+  #track .on { color: var(--live); font-weight: 600; }
+  #track .who { color: var(--muted); margin-left: .7em; }
+
+  dialog { margin: auto; width: min(92vw, 460px); border: 0; border-radius: 14px; padding: 1.2em; font: inherit;
+    background: var(--bg); color: var(--ink); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  dialog label { display: block; margin-bottom: .9em; font-size: var(--small); color: var(--muted); }
+  dialog select, dialog button { display: block; width: 100%; font: inherit; font-size: 21px; margin-top: .25em; padding: .45em .5em;
+    border-radius: 8px; border: 1px solid var(--muted); background: var(--bg); color: var(--ink); }
+  dialog button { background: #552583; border-color: #552583; color: #fff; font-weight: 600; cursor: pointer; }
   table { width: 100%; border-collapse: collapse; }
   th { font-weight: 600; }
 
@@ -97,6 +118,7 @@
 </style>
 </head>
 <body>
+<button id="ticker" aria-label="Scores from other games. Tap for ticker settings."><div id="track"></div></button>
 <div class="wrap">
   <div class="top"><div id="status">Loading…</div><div id="next"></div></div>
   <table id="score"></table>
@@ -112,6 +134,14 @@
   </section>
   <footer id="updated"></footer>
 </div>
+
+<dialog id="settings">
+  <h2>Ticker settings</h2>
+  <label>Sport<select id="sport"></select></label>
+  <label>Speed<select id="speed"></select></label>
+  <label>Leading scorers<select id="leaders"><option value="1">Show</option><option value="">Hide</option></select></label>
+  <button id="done">Done</button>
+</dialog>
 
 <script>
 const TEAM = "LAL";
@@ -322,8 +352,103 @@ async function keepAwake(on) {
   } catch (e) {}
 }
 
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
+// ---------- Ticker ----------
+const SPORTS = [
+  ["NBA", "basketball/nba"], ["WNBA", "basketball/wnba"], ["NFL", "football/nfl"], ["MLB", "baseball/mlb"],
+  ["NHL", "hockey/nhl"], ["College football", "football/college-football"],
+  ["Men's college basketball", "basketball/mens-college-basketball"], ["MLS", "soccer/usa.1"], ["Premier League", "soccer/eng.1"],
+];
+const SPEEDS = { "Slow": 45, "Medium": 90, "Fast": 150, "Very Fast": 230 }; // pixels per second
+let settings = { sport: "basketball/nba", speed: "Medium", leaders: true };
+try { settings = { ...settings, ...JSON.parse(localStorage.getItem("lakersBoard") || "{}") }; } catch (e) {}
+const track = $("track");
+let tickTimer, tickRun = 0, tickHTML = "", groupW = 0, tx = 0, lastFrame = 0;
+
+function topScorer(c) {
+  for (const [want, unit] of [["points", "pts"], ["goals", "G"]]) {
+    const cat = (c.leaders || []).find(x => x.name === want);
+    const top = cat && cat.leaders && cat.leaders[0];
+    const name = top && top.athlete && (top.athlete.shortName || top.athlete.displayName);
+    if (!name) continue;
+    const v = String(top.displayValue ?? top.value ?? "");
+    return name + " " + (/[a-z]/i.test(v) ? v : v + " " + unit);
+  }
+  return "";
+}
+function tickerGame(ev) {
+  const comp = (ev.competitions || [])[0] || {}, cs = comp.competitors || [];
+  if (cs.length < 2) return "";
+  const away = cs.find(c => c.homeAway === "away") || cs[1], home = cs.find(c => c.homeAway === "home") || cs[0];
+  const type = (ev.status && ev.status.type) || typeOf(comp);
+  const d = new Date(ev.date);
+  if (type.state === "pre") {
+    const when = isNaN(d) ? type.shortDetail || "" : (isToday(d) ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ") + timeStr(d);
+    return `<span class="g">${esc(abbr(away))} at ${esc(abbr(home))}<span class="st">${esc(when)}</span></span>`;
+  }
+  const a = parseFloat(scoreOf(away)), h = parseFloat(scoreOf(home));
+  const side = (c, up) => { const t = esc(abbr(c) + " " + scoreOf(c)); return up ? `<b>${t}</b>` : t; };
+  const who = settings.leaders ? [away, home].map(topScorer).filter(Boolean).join(", ") : "";
+  return `<span class="g">${side(away, a > h)} &nbsp;${side(home, h > a)}<span class="st${type.state === "in" ? " on" : ""}">${esc(type.shortDetail || "")}</span>` +
+         (who ? `<span class="who">${esc(who)}</span>` : "") + "</span>";
+}
+// Repeat the games enough times to fill the strip, so it loops without a gap
+function fillTicker() {
+  track.innerHTML = `<div>${tickHTML}</div>`;
+  groupW = track.firstChild.offsetWidth;
+  if (groupW) track.innerHTML = `<div>${tickHTML}</div>`.repeat(Math.ceil(window.innerWidth / groupW) + 1);
+}
+async function loadTicker() {
+  clearTimeout(tickTimer);
+  const me = ++tickRun;
+  const [name, path] = SPORTS.find(x => x[1] === settings.sport) || SPORTS[0];
+  let wait = 60000, body;
+  try {
+    const j = await getJSON("https://site.api.espn.com/apis/site/v2/sports/" + path + "/scoreboard");
+    // The Lakers game is already on the board below
+    const evs = (j.events || []).filter(e => !(path === "basketball/nba" && isLakers((e.competitions || [])[0])));
+    if (evs.some(e => ((e.status && e.status.type) || {}).state === "in")) wait = 20000;
+    body = evs.map(tickerGame).join("") || '<span class="g">No other games today</span>';
+  } catch (e) {
+    wait = 15000;
+    body = '<span class="g">Can\'t reach scores, trying again</span>';
+  }
+  if (me !== tickRun) return;
+  const html = `<span class="g name">${esc(name)}</span>` + body;
+  if (html !== tickHTML) { tickHTML = html; fillTicker(); }
+  tickTimer = setTimeout(loadTicker, wait);
+}
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (groupW) {
+    tx = (tx + (SPEEDS[settings.speed] || 90) * dt) % groupW;
+    track.style.transform = `translateX(${-tx}px)`;
+  }
+  requestAnimationFrame(frame);
+}
+
+$("sport").innerHTML = SPORTS.map(x => `<option value="${x[1]}">${esc(x[0])}</option>`).join("");
+$("speed").innerHTML = Object.keys(SPEEDS).map(k => `<option>${k}</option>`).join("");
+$("ticker").onclick = () => {
+  $("sport").value = settings.sport; $("speed").value = settings.speed; $("leaders").value = settings.leaders ? "1" : "";
+  $("settings").showModal();
+};
+$("settings").onchange = () => {
+  settings = { ...settings, sport: $("sport").value, speed: $("speed").value, leaders: !!$("leaders").value };
+  try { localStorage.setItem("lakersBoard", JSON.stringify(settings)); } catch (e) {}
+  loadTicker();
+};
+$("done").onclick = () => $("settings").close();
+$("settings").onclick = e => { if (e.target === $("settings")) $("settings").close(); };
+window.addEventListener("resize", fillTicker);
+if (document.fonts) document.fonts.ready.then(fillTicker);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { refresh(); loadTicker(); }
+});
 refresh();
+loadTicker();
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
